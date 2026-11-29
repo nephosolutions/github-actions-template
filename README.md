@@ -56,6 +56,10 @@ Work through this once, then delete this section.
    Test it from the repository's own CI on pull requests: an action with `uses: ./` in a job, a shared workflow with
    `uses: ./.github/workflows/WORKFLOW.yaml` as a job. If the test job should be required, add its name to the
    manifest entry's `required_checks`.
+
+   Add a Dependabot entry in `.github/dependabot.yml` for every other ecosystem the shipped code uses (for example
+   `pip` for a hashed `requirements.txt` next to `action.yml`), with the same schedule, group, `deps` prefix and
+   cooldown, so its versions are kept current and reach callers as a patch release.
 6. **License:** the repository is Apache-2.0 like this template. Keep the SPDX headers
    (`SPDX-FileCopyrightText`, `SPDX-License-Identifier`) on the copied files, and `REUSE.toml`, which covers the
    files without one, as the [REUSE specification](https://reuse.software) describes. A repository that isn't meant
