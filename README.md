@@ -19,12 +19,13 @@ repository's name, WORKFLOW the shipped workflow's file name without .yaml, JOB 
 | File | What it does |
 |------|--------------|
 | `.github/workflows/pull-request.yaml` | Job **Pull Request Check**: the pull request's title is a Conventional Commit (or GitHub's `Revert "…"`), its description has a *Why* and a *What* section and at least 30 characters besides them. Bots are exempt from the description check, not the title check. |
-| `.github/workflows/lint.yaml` | Jobs **actionlint** (lints the workflows) and **YAML Lint** (lints every YAML file against `.yamllint`). |
+| `.github/workflows/lint.yaml` | Jobs **actionlint** (lints the workflows) and **YAML Lint** (lints every YAML file against `.yamllint`), each running a NephoSolutions action pinned by SHA: [github-action-actionlint](https://github.com/nephosolutions/github-action-actionlint) and [github-action-yamllint](https://github.com/nephosolutions/github-action-yamllint), which hold the tools' pinned versions and checksums. The actionlint action needs `curl`, `tar`, `sha256sum` and `shellcheck` on the runner and fails without them, so it can't run in a `container:` job. |
 | `.github/workflows/release.yaml` | Job **Release Please**: opens the release pull request and tags `vX.Y.Z`, as the repository's own release App. Skipped on template repositories. |
 | `.github/dependabot.yml` | Weekly grouped update of the action pins, prefix `deps`, a 7-day cooldown except for `nephosolutions/*`. |
 | `.github/CODEOWNERS` | `@nephosolutions/github-actions-maintainers` owns everything. |
 | `.github/pull_request_template.md` | The *Why* and *What* sections the Pull Request Check asks for. |
-| `.github/actionlint.yaml`, `.yamllint`, `.editorconfig` | Linter and editor settings. |
+| `.github/actionlint.yaml` | Declares the `ubuntu-26.04` runner label. Keep it: actionlint 1.7.12 reports the label as unknown without it, which fails the required `actionlint` check. |
+| `.yamllint`, `.editorconfig` | Linter and editor settings. |
 | `release-please-config.json`, `.release-please-manifest.json` | One package at the root, tags `vX.Y.Z` from 1.0.0, one `CHANGELOG.md`. |
 | `REUSE.toml`, `LICENSES/Apache-2.0.txt` | Copyright and license of the files without an SPDX header (this README, the pull request template, the two JSON files, the `CHANGELOG.md` release-please creates), and the license text where [REUSE](https://reuse.software) looks for it. `LICENSE` holds the same text for GitHub. |
 
@@ -53,13 +54,24 @@ Work through this once, then delete this section.
    - an action: `action.yml` at the repository root, so callers reference it as `nephosolutions/NAME@<sha>`;
    - a shared workflow: `.github/workflows/WORKFLOW.yaml` with `on: workflow_call`, next to the lifecycle workflows.
 
-   Test it from the repository's own CI on pull requests: an action with `uses: ./` in a job, a shared workflow with
-   `uses: ./.github/workflows/WORKFLOW.yaml` as a job. If the test job should be required, add its name to the
-   manifest entry's `required_checks`.
+   Test it from the repository's own CI on pull requests, so every pull request tests the code under review:
+   - An action can run itself with `uses: ./` in its own required job, for example a lint action in its lint job
+     in place of the pinned release. The trade-off: the pull request then also changes the check that judges it; the
+     code owner's review of the last push guards that.
+   - A shared workflow runs itself as a job with `uses: ./.github/workflows/WORKFLOW.yaml`.
+   - Test that an action fails when it should, in one job: run it on the clean input, which must pass; then add a
+     broken input, run it again with an `id` and `continue-on-error: true`, and check that
+     `steps.<id>.outcome == 'failure'`. A single run that is expected to fail is also satisfied by a broken install;
+     the passing first run rules that out.
+
+   A test job becomes a required check through the manifest entry's `required_checks` in github-organization.
 
    Add a Dependabot entry in `.github/dependabot.yml` for every other ecosystem the shipped code uses (for example
-   `pip` for a hashed `requirements.txt` next to `action.yml`), with the same schedule, group, `deps` prefix and
-   cooldown, so its versions are kept current and reach callers as a patch release.
+   `pip` for a hashed `requirements.txt` next to `action.yml`), with the same schedule, group and `deps` prefix and a
+   7-day cooldown, so its versions are kept current and reach callers as a patch release. Keep the `nephosolutions/*`
+   exception from the cooldown only where our own packages can appear; none is on PyPI, for example. After a
+   Dependabot bump, a pin in a hashed `requirements.txt` carries the hashes of every file of its version (all wheels
+   and the source distribution), so the hashes don't pin the platform: the action checks the runner itself.
 6. **License:** the repository is Apache-2.0 like this template. Keep the SPDX headers
    (`SPDX-FileCopyrightText`, `SPDX-License-Identifier`) on the copied files, and `REUSE.toml`, which covers the
    files without one, as the [REUSE specification](https://reuse.software) describes. A repository that isn't meant
@@ -69,7 +81,9 @@ Work through this once, then delete this section.
    with the same two lines, `# SPDX-FileCopyrightText: <year> NephoSolutions srl` and
    `# SPDX-License-Identifier: Apache-2.0` (`requirements.txt` takes `#` comments too). Files that can't carry a
    comment go into `REUSE.toml`'s `path` list.
-7. Replace the placeholders in this README, delete the usage section that doesn't fit, and fill in
+7. **Keep `.github/actionlint.yaml`** while jobs run on `ubuntu-26.04`: actionlint 1.7.12 reports the label as
+   unknown without it, which fails the required `actionlint` check.
+8. Replace the placeholders in this README, delete the usage section that doesn't fit, and fill in
    [Interface](#interface).
 
 ## Release App
