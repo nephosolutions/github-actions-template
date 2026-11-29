@@ -26,7 +26,7 @@ repository's name, WORKFLOW the shipped workflow's file name without .yaml, JOB 
 | `.github/pull_request_template.md` | The *Why* and *What* sections the Pull Request Check asks for. |
 | `.github/actionlint.yaml`, `.yamllint`, `.editorconfig` | Linter and editor settings. |
 | `release-please-config.json`, `.release-please-manifest.json` | One package at the root, tags `vX.Y.Z` from 1.0.0, one `CHANGELOG.md`. |
-| `REUSE.toml`, `LICENSES/Apache-2.0.txt` | Copyright and license of the files without an SPDX header (this README, the pull request template, the two JSON files), and the license text where [REUSE](https://reuse.software) looks for it. `LICENSE` holds the same text for GitHub. |
+| `REUSE.toml`, `LICENSES/Apache-2.0.txt` | Copyright and license of the files without an SPDX header (this README, the pull request template, the two JSON files, the `CHANGELOG.md` release-please creates), and the license text where [REUSE](https://reuse.software) looks for it. `LICENSE` holds the same text for GitHub. |
 
 `Pull Request Check`, `actionlint` and `YAML Lint` are the required checks on `main`, set by
 [github-organization](https://github.com/nephosolutions/github-organization) on this template and every repository
@@ -39,13 +39,13 @@ Work through this once, then delete this section.
 1. **Manifest:** the repository exists because of its entry in github-organization's `manifests/github-actions.yaml`
    (under `actions:` or `workflows:`), which also sets its rulesets, required checks and `release` environment.
    Change those settings there, never by hand.
-2. **Release App:** set up the repository's own release App as
+2. **Release App:** set up what [Release App](#release-app) lists. NephoSolutions maintainers follow the runbook
    [docs/github-actions.md](https://github.com/nephosolutions/github-organization/blob/main/docs/github-actions.md)
-   describes. Its IDs go into the manifest entry (`release_app`), its private key into the `release` environment's
-   secret `RELEASE_PLEASE_PRIVATE_KEY`.
-3. **Until the App is wired, the release job fails on every push to `main`** with an error that links the runbook.
-   That's expected. Once it is, the next push to `main` (or a `workflow_dispatch` on `main`) opens the release pull
-   request.
+   in github-organization: the App's IDs go into the manifest entry (`release_app`), its private key into the
+   `release` environment's secret `RELEASE_PLEASE_PRIVATE_KEY`.
+3. **Until the App is wired, the release job fails on every push to `main`** with an error that links
+   [Release App](#release-app). That's expected. Once it is, the next push to `main` (or a `workflow_dispatch` on
+   `main`) opens the release pull request.
 4. **Action repositories** add `"exclude-paths": [".github"]` to the package in `release-please-config.json`, so a
    change to their own CI cuts no release. Workflow repositories don't: their shipped workflow lives in
    `.github/workflows/`, and excluding it would swallow its releases.
@@ -64,8 +64,52 @@ Work through this once, then delete this section.
    (`SPDX-FileCopyrightText`, `SPDX-License-Identifier`) on the copied files, and `REUSE.toml`, which covers the
    files without one, as the [REUSE specification](https://reuse.software) describes. A repository that isn't meant
    to be open source deletes or replaces `LICENSE`, `LICENSES/` and `REUSE.toml`'s license entries.
+
+   Files the repository adds itself (`action.yml`, the shipped workflow, a `requirements.txt`, test fixtures) start
+   with the same two lines, `# SPDX-FileCopyrightText: <year> NephoSolutions srl` and
+   `# SPDX-License-Identifier: Apache-2.0` (`requirements.txt` takes `#` comments too). Files that can't carry a
+   comment go into `REUSE.toml`'s `path` list.
 7. Replace the placeholders in this README, delete the usage section that doesn't fit, and fill in
    [Interface](#interface).
+
+## Release App
+
+The release job (`.github/workflows/release.yaml`) runs release-please as a GitHub App of this repository's own,
+never with `GITHUB_TOKEN`:
+
+- **Why an App:** a pull request opened with `GITHUB_TOKEN` doesn't start its checks until a maintainer approves them,
+  so the release pull request's required checks would wait. And the tag ruleset below rejects tags from anyone else.
+- **Why one per repository:** an App's private key can mint a token for every repository the App is installed on.
+  With a shared App, anyone who can change a workflow in one repository could tag a release in another.
+
+What the job needs:
+
+1. **The App:** installed only on this repository, webhook off, with these repository permissions and no access to
+   anything else:
+
+   | Permission | Access | Used for |
+   |------------|--------|----------|
+   | Contents | Read and write | The release commit, tags and releases |
+   | Pull requests | Read and write | The release pull request |
+   | Issues | Read and write | release-please's labels (`autorelease: pending` / `tagged`) |
+   | Metadata | Read-only | Always required |
+
+   Deliberately no **Workflows** permission: with it, a leaked token could add a workflow that grants itself any
+   `GITHUB_TOKEN` scope, OIDC included. release-please doesn't need it. The job requests exactly the three permissions
+   above for its token, so an App without one of them fails when the token is created.
+2. **The client ID** as the repository variable `RELEASE_PLEASE_CLIENT_ID`. It isn't secret.
+3. **The private key** as the secret `RELEASE_PLEASE_PRIVATE_KEY` of an environment named `release` that only `main`
+   may deploy from, admins included. Never as a repository secret: that reaches workflows on any branch, so anyone
+   with push could mint an App token there.
+4. **A ruleset covering all tags** (creation, update, deletion) whose only bypass actor besides admins is the App, so
+   only merged code releases.
+
+Until all of this is set up, the job fails on every push to `main` with a pointer to this section.
+
+NephoSolutions maintainers: the setup procedure (App naming, the manifest entry that sets variable, environment and
+ruleset through Terraform, key rotation) is the runbook
+[docs/github-actions.md](https://github.com/nephosolutions/github-organization/blob/main/docs/github-actions.md) in
+github-organization.
 
 ## Usage
 
@@ -164,5 +208,6 @@ workflow that receives a secret or `id-token: write`.
 - Give every workflow `permissions: {}` at the top, and each job only what it needs.
 - Never `pull_request_target`, and never `workflow_run` with secrets: both run with the base repository's secrets on
   code a pull request can influence.
-- Run `actionlint` and `yamllint -s .` before pushing. `.yamllint` exempts `.github/workflows/` from `line-length`:
-  pinned `uses:` lines don't fit 120 characters, and actionlint checks those files.
+- Run `actionlint` and `yamllint .` before pushing, the same as CI: errors fail, warnings (line length) only show.
+  `.yamllint` exempts `.github/workflows/` from `line-length`: pinned `uses:` lines don't fit 120 characters, and
+  actionlint checks those files.

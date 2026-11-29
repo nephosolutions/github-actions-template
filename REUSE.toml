@@ -8,6 +8,8 @@ version = 1
 
 [[annotations]]
 path = [
+  # Created by release-please with the first release, without a header.
+  "CHANGELOG.md",
   "README.md",
   ".github/pull_request_template.md",
   "release-please-config.json",

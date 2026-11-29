@@ -12,8 +12,8 @@
 #   them, so the release pull request's required checks would wait;
 # - the tags ruleset lets only org admins and that App create tags, so a tag pushed with
 #   GITHUB_TOKEN would be rejected anyway.
-# Until the App is set up, the job fails on every push to main with a pointer to the runbook:
-# https://github.com/nephosolutions/github-organization/blob/main/docs/github-actions.md
+# Until the App is set up, the job fails on every push to main with a pointer to what it needs:
+# https://github.com/nephosolutions/github-actions-template#release-app
 name: Release
 
 on:
@@ -53,7 +53,7 @@ jobs:
         env:
           HAS_CLIENT_ID: ${{ vars.RELEASE_PLEASE_CLIENT_ID != '' }}
           HAS_PRIVATE_KEY: ${{ secrets.RELEASE_PLEASE_PRIVATE_KEY != '' }}
-          RUNBOOK: https://github.com/nephosolutions/github-organization/blob/main/docs/github-actions.md
+          RUNBOOK: https://github.com/nephosolutions/github-actions-template#release-app
         run: |
           ok=true
           if [ "$HAS_CLIENT_ID" != true ]; then
