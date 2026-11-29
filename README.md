@@ -29,21 +29,18 @@ repository's name, WORKFLOW the shipped workflow's file name without .yaml, JOB 
 | `release-please-config.json`, `.release-please-manifest.json` | One package at the root, tags `vX.Y.Z` from 1.0.0, one `CHANGELOG.md`. |
 | `REUSE.toml`, `LICENSES/Apache-2.0.txt` | Copyright and license of the files without an SPDX header (this README, the pull request template, the two JSON files, the `CHANGELOG.md` release-please creates), and the license text where [REUSE](https://reuse.software) looks for it. `LICENSE` holds the same text for GitHub. |
 
-`Pull Request Check`, `actionlint` and `YAML Lint` are the required checks on `main`, set by
-[github-organization](https://github.com/nephosolutions/github-organization) on this template and every repository
-generated from it. They are the job names, so rename a job there first.
+`Pull Request Check`, `actionlint` and `YAML Lint` are the required checks on `main`, set in the organization's
+repository settings (managed as code) on this template and every repository generated from it. They are the job
+names, so rename a job there first.
 
 ## After generating this repository
 
 Work through this once, then delete this section.
 
-1. **Manifest:** the repository exists because of its entry in github-organization's `manifests/github-actions.yaml`
-   (under `actions:` or `workflows:`), which also sets its rulesets, required checks and `release` environment.
-   Change those settings there, never by hand.
-2. **Release App:** set up what [Release App](#release-app) lists. NephoSolutions maintainers follow the runbook
-   [docs/github-actions.md](https://github.com/nephosolutions/github-organization/blob/main/docs/github-actions.md)
-   in github-organization: the App's IDs go into the manifest entry (`release_app`), its private key into the
-   `release` environment's secret `RELEASE_PLEASE_PRIVATE_KEY`.
+1. **Repository settings:** in the nephosolutions organization, a repository's rulesets, required checks and
+   `release` environment are managed as code, together with the repository itself. Change them there, never by hand.
+2. **Release App:** set up what [Release App](#release-app) lists. Maintainers in the nephosolutions organization
+   follow its internal runbook for this setup.
 3. **Until the App is wired, the release job fails on every push to `main`** with an error that links
    [Release App](#release-app). That's expected. Once it is, the next push to `main` (or a `workflow_dispatch` on
    `main`) opens the release pull request.
@@ -59,17 +56,26 @@ Work through this once, then delete this section.
      in place of the pinned release. The trade-off: the pull request then also changes the check that judges it; the
      code owner's review of the last push guards that.
    - A shared workflow runs itself as a job with `uses: ./.github/workflows/WORKFLOW.yaml`.
-   - Test that an action fails when it should, in one job: run it on the clean input, which must pass; then add a
-     broken input, run it again with an `id` and `continue-on-error: true`, and check that
-     `steps.<id>.outcome == 'failure'`. A single run that is expected to fail is also satisfied by a broken install;
-     the passing first run rules that out.
 
-   A test job becomes a required check through the manifest entry's `required_checks` in github-organization.
+   Also test that it fails when it should. No job may fail as its intended result: a negative test asserts the
+   failure inside a job that itself succeeds, so every pull request shows only green checks.
+   - An action, in one job: run it on the clean input, which must pass; then add a broken input, run it again with an
+     `id` and `continue-on-error: true`, and check that `steps.<id>.outcome == 'failure'`. A single run that is
+     expected to fail is also satisfied by a broken install; the passing first run rules that out.
+   - A shared workflow can't do that: a job that calls it with `uses:` takes no `continue-on-error`, and letting it
+     fail to check `needs.<job>.result` afterwards leaves a red check. Instead, a plain job reads the shipped
+     workflow's `run:` scripts with `yq` (on the runner image), for example
+     `yq -e '.jobs.JOB.steps[] | select(.id == "<id>") | .run' .github/workflows/WORKFLOW.yaml`, runs each against
+     good and bad inputs under `set +e`, and asserts the exit codes and `::error::` messages. This works only if the
+     scripts take their inputs from `env:`, never from `${{ }}` expressions inside `run:`, which is the safer form
+     anyway.
+
+   A test job becomes a required check through the organization's repository settings (managed as code).
 
    Add a Dependabot entry in `.github/dependabot.yml` for every other ecosystem the shipped code uses (for example
    `pip` for a hashed `requirements.txt` next to `action.yml`), with the same schedule, group and `deps` prefix and a
    7-day cooldown, so its versions are kept current and reach callers as a patch release. Keep the `nephosolutions/*`
-   exception from the cooldown only where our own packages can appear; none is on PyPI, for example. After a
+   exception from the cooldown only where our own packages can appear, not in `pip`, for example. After a
    Dependabot bump, a pin in a hashed `requirements.txt` carries the hashes of every file of its version (all wheels
    and the source distribution), so the hashes don't pin the platform: the action checks the runner itself.
 6. **License:** the repository is Apache-2.0 like this template. Keep the SPDX headers
@@ -120,10 +126,7 @@ What the job needs:
 
 Until all of this is set up, the job fails on every push to `main` with a pointer to this section.
 
-NephoSolutions maintainers: the setup procedure (App naming, the manifest entry that sets variable, environment and
-ruleset through Terraform, key rotation) is the runbook
-[docs/github-actions.md](https://github.com/nephosolutions/github-organization/blob/main/docs/github-actions.md) in
-github-organization.
+Maintainers in the nephosolutions organization follow its internal runbook for this setup.
 
 ## Usage
 
@@ -220,6 +223,10 @@ workflow that receives a secret or `id-token: write`.
 - Pin every action to a full commit SHA with its version as a comment, and run jobs on a fixed runner image
   (`ubuntu-26.04`), not `ubuntu-latest`.
 - Give every workflow `permissions: {}` at the top, and each job only what it needs.
+- Pass values into `run:` scripts through `env:`, never as `${{ }}` expressions inside the script.
+- No job fails as its intended result: a negative test asserts the expected failure inside a job that itself
+  succeeds (a step with `continue-on-error: true` and a check of its `outcome`), so every check on a pull request is
+  green when the change is right.
 - Never `pull_request_target`, and never `workflow_run` with secrets: both run with the base repository's secrets on
   code a pull request can influence.
 - Run `actionlint` and `yamllint .` before pushing, the same as CI: errors fail, warnings (line length) only show.
