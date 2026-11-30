@@ -66,9 +66,11 @@ Work through this once, then delete this section.
      fail to check `needs.<job>.result` afterwards leaves a red check. Instead, a plain job reads the shipped
      workflow's `run:` scripts with `yq` (on the runner image), for example
      `yq -e '.jobs.JOB.steps[] | select(.id == "<id>") | .run' .github/workflows/WORKFLOW.yaml`, runs each against
-     good and bad inputs under `set +e`, and asserts the exit codes and `::error::` messages. This works only if the
-     scripts take their inputs from `env:`, never from `${{ }}` expressions inside `run:`, which is the safer form
-     anyway.
+     good and bad inputs, and asserts the exit codes and `::error::` messages. Run each script as the runner does,
+     `bash --noprofile --norc -e -o pipefail <script>`, not plain `bash`: otherwise a failing command inside it (a
+     `cd`, say) is ignored in the test but stops the real step. Collect the exit code without stopping the test
+     (`set +e` around the call, or `if bash … ; then …`). This works only if the scripts take their inputs from
+     `env:`, never from `${{ }}` expressions inside `run:`, which is the safer form anyway.
 
    A test job becomes a required check through the organization's repository settings (managed as code).
 
@@ -225,8 +227,10 @@ workflow that receives a secret or `id-token: write`.
 - Give every workflow `permissions: {}` at the top, and each job only what it needs.
 - Pass values into `run:` scripts through `env:`, never as `${{ }}` expressions inside the script.
 - No job fails as its intended result: a negative test asserts the expected failure inside a job that itself
-  succeeds (a step with `continue-on-error: true` and a check of its `outcome`), so every check on a pull request is
-  green when the change is right.
+  succeeds, so every check on a pull request is green when the change is right. An action's test runs it in a step
+  with `continue-on-error: true` and checks that step's `outcome`. A shared workflow can't be called that way, so its
+  test runs the workflow's `run:` scripts, extracted with `yq`, as the runner does
+  (`bash --noprofile --norc -e -o pipefail`), and checks their exit codes and `::error::` messages.
 - Never `pull_request_target`, and never `workflow_run` with secrets: both run with the base repository's secrets on
   code a pull request can influence.
 - Run `actionlint` and `yamllint .` before pushing, the same as CI: errors fail, warnings (line length) only show.
